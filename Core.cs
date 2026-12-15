@@ -23,17 +23,28 @@ namespace SlicePowerGuard
         public string RadioIp = "";
         public bool Configured = false;     // nothing is enforced until the owner saves once
         public string Salt = "", Hash = "";
+        public bool Accepted = false;       // the owner has acknowledged the disclaimer
+        public bool StartMin = false;       // start hidden in the tray
         public readonly List<Band> Bands = new List<Band> {
             new Band("160m", 1.8, 2.0),     new Band("80m", 3.5, 4.0),    new Band("60m", 5.25, 5.45),
             new Band("40m", 7.0, 7.3),      new Band("30m", 10.1, 10.15), new Band("20m", 14.0, 14.35),
             new Band("17m", 18.068, 18.168),new Band("15m", 21.0, 21.45), new Band("12m", 24.89, 24.99),
             new Band("10m", 28.0, 29.7),    new Band("6m", 50.0, 54.0),   new Band("4m", 69.9, 70.5),
-            new Band("2m", 144.0, 148.0),   new Band("Other", 0, 0) };
+            new Band("2m", 144.0, 148.0) };
 
         public Band ForFrequency(double mhz)
         {
             foreach (Band b in Bands) if (b.High > 0 && mhz >= b.Low && mhz <= b.High) return b;
-            return Bands[Bands.Count - 1];
+            // Outside the listed bands (general coverage, some transverters) the lowest limits apply.
+            var o = new Band("out of band", 0, 0) { Rf = 100, Pgxl = 100, Tune = 100 };
+            foreach (Band b in Bands) { o.Rf = Math.Min(o.Rf, b.Rf); o.Pgxl = Math.Min(o.Pgxl, b.Pgxl); o.Tune = Math.Min(o.Tune, b.Tune); }
+            return o;
+        }
+
+        public bool IsListed(string name)
+        {
+            foreach (Band b in Bands) if (b.Name == name) return true;
+            return false;
         }
 
         static int Clamp(string s, int fallback)
@@ -52,6 +63,8 @@ namespace SlicePowerGuard
                 if (k == "ip") c.RadioIp = v;
                 else if (k == "configured") c.Configured = v == "1";
                 else if (k == "salt") c.Salt = v;
+                else if (k == "accepted") c.Accepted = v == "1";
+                else if (k == "startmin") c.StartMin = v == "1";
                 else if (k == "hash") c.Hash = v;
                 else foreach (Band b in c.Bands)
                     if (k == b.Name)
@@ -71,6 +84,8 @@ namespace SlicePowerGuard
             s.AppendLine("ip=" + RadioIp);
             s.AppendLine("configured=" + (Configured ? "1" : "0"));
             s.AppendLine("salt=" + Salt);
+            s.AppendLine("accepted=" + (Accepted ? "1" : "0"));
+            s.AppendLine("startmin=" + (StartMin ? "1" : "0"));
             s.AppendLine("hash=" + Hash);
             foreach (Band b in Bands) s.AppendLine(b.Name + "=" + b.Rf + "," + b.Pgxl + "," + b.Tune);
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path)));
@@ -273,15 +288,16 @@ namespace SlicePowerGuard
     // so each one gets its own connection bound to it.
     public class Station
     {
-        class Slice { public uint Owner; public bool Tx, InUse = true; public double Mhz; public string TxAnt = ""; }
+        class Slice { public uint Owner; public bool Tx, InUse = true; public double Mhz; public string TxAnt = "", Letter = ""; }
 
         public uint Handle; public string ClientId = "", Name = "", Program = "";
         public Link Link;
         public DateTime RetryAt = DateTime.MinValue;
         readonly Dictionary<string, Slice> slices = new Dictionary<string, Slice>();
         public int Rf = -1, Tune = -1;
-        DateTime rfSent = DateTime.MinValue, tuneSent = DateTime.MinValue;
-        string txBand = "";
+        DateTime rfSent = DateTime.MinValue, tuneSent = DateTime.MinValue, bandSince = DateTime.MinValue;
+        string txBand;                  // null until known, "" when outside the listed bands
+        static readonly Config names = new Config();
         int rfTries, tuneTries;
         readonly Dictionary<string, DateTime> said = new Dictionary<string, DateTime>();
         readonly Dictionary<string, int> unsaid = new Dictionary<string, int>();
@@ -292,7 +308,7 @@ namespace SlicePowerGuard
 
         public void Connect(string host, int port)
         {
-            lock (gate) { slices.Clear(); Rf = Tune = -1; }
+            lock (gate) { slices.Clear(); Rf = Tune = -1; txBand = null; }
             Link = new Link(OnLine); Link.Tag = Label;
             Link.Open(host, port);
             Link.Send("client program SlicePowerGuard");
@@ -320,7 +336,8 @@ namespace SlicePowerGuard
                     // The radio confirms our changes this way only, so it must be read.
                     // band_name=80 is our "80m". Other bands' stored values are ignored.
                     string name, v; int n;
-                    if (kv.TryGetValue("band_name", out name) && txBand == name + "m")
+                    if (kv.TryGetValue("band_name", out name) && txBand != null
+                        && (txBand.Length > 0 ? txBand == name + "m" : !names.IsListed(name + "m")))
                     {
                         if (kv.TryGetValue("rfpower", out v) && int.TryParse(v, out n)) { Rf = n; rfTries = 0; }
                         if (kv.TryGetValue("tunepower", out v) && int.TryParse(v, out n)) { Tune = n; tuneTries = 0; }
@@ -339,6 +356,7 @@ namespace SlicePowerGuard
                     if (kv.TryGetValue("client_handle", out v)) s.Owner = Link.Hex(v);
                     if (kv.TryGetValue("tx", out v)) s.Tx = v == "1";
                     if (kv.TryGetValue("txant", out v)) s.TxAnt = v;
+                    if (kv.TryGetValue("index_letter", out v)) s.Letter = v;
                     if (kv.TryGetValue("in_use", out v)) s.InUse = v == "1";
                     if (kv.TryGetValue("RF_frequency", out v) && double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out f)) s.Mhz = f;
                     if (!s.InUse) slices.Remove(t[1]);
@@ -349,6 +367,11 @@ namespace SlicePowerGuard
         public double TxMhz
         {
             get { lock (gate) { foreach (Slice s in slices.Values) if (s.Tx && s.Owner == Handle) return s.Mhz; return 0; } }
+        }
+
+        public string TxLetter
+        {
+            get { lock (gate) { foreach (Slice s in slices.Values) if (s.Tx && s.Owner == Handle) return s.Letter; return ""; } }
         }
 
         public string TxAnt
@@ -366,7 +389,11 @@ namespace SlicePowerGuard
             int rf = amp == AmpMode.Active ? b.Pgxl : amp == AmpMode.Off ? b.Rf : Math.Min(b.Rf, b.Pgxl);
             lock (gate)
             {
-                txBand = b.Name;
+                string now = b.High > 0 ? b.Name : "";
+                // The power readings still belong to the old band just after a change, and acting on
+                // them could push power UP. Wait for the radio to report the new band's values.
+                if (now != txBand) { txBand = now; bandSince = DateTime.UtcNow; }
+                if ((DateTime.UtcNow - bandSince).TotalMilliseconds < 500) return;
                 Fix(b, "rfpower", "RF power", Rf, rf, ref rfSent, ref rfTries);
                 Fix(b, "tunepower", "tune power", Tune, b.Tune, ref tuneSent, ref tuneTries);
             }

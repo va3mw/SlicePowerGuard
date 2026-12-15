@@ -8,8 +8,8 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 
 [assembly: System.Reflection.AssemblyTitle("SlicePowerGuard")]
-[assembly: System.Reflection.AssemblyVersion("0.4.4.0")]
-[assembly: System.Reflection.AssemblyFileVersion("0.4.4.0")]
+[assembly: System.Reflection.AssemblyVersion("0.4.5.0")]
+[assembly: System.Reflection.AssemblyFileVersion("0.4.5.0")]
 
 namespace SlicePowerGuard
 {
@@ -35,7 +35,7 @@ namespace SlicePowerGuard
             catch (Exception) { }
         }
 
-        public const string Version = "0.4.4";
+        public const string Version = "0.4.5";
 
         [STAThread]
         static void Main()
@@ -61,7 +61,8 @@ namespace SlicePowerGuard
                     RemoveOldAutoStart();
                     Application.EnableVisualStyles();
                     Application.SetCompatibleTextRenderingDefault(false);
-                    Application.Run(new MainForm());
+                    // nothing touches the radio until the disclaimer is accepted
+                    if (Disclaimer.Accepted(MainForm.SettingsPath)) Application.Run(new MainForm());
                 }
             }
         }
@@ -105,10 +106,46 @@ namespace SlicePowerGuard
         }
     }
 
+    // Shown the first time the app runs. Declining closes the app.
+    static class Disclaimer
+    {
+        const string Words =
+            "SlicePowerGuard is NOT a FlexRadio product. FlexRadio has not reviewed it and does not support it.\n\n" +
+            "You use it entirely at your own risk. It comes with no warranty of any kind, and it may fail to limit power.\n\n" +
+            "It has NOT been tested on MultiFlex.\n\n" +
+            "You remain responsible for your radio, amplifier, antennas and other equipment, for any damage to them, " +
+            "and for operating within the terms of your licence.";
+
+        public static bool Accepted(string path)
+        {
+            Config cfg = Config.Load(path);
+            if (cfg.Accepted) return true;
+            using (var f = new Form { Text = "SlicePowerGuard: you are on your own", ClientSize = new Size(440, 294), FormBorderStyle = FormBorderStyle.FixedDialog,
+                                      StartPosition = FormStartPosition.CenterScreen, MaximizeBox = false, MinimizeBox = false,
+                                      Font = new Font("Segoe UI", 9.5f), BackColor = Theme.Window, ForeColor = Theme.Text })
+            {
+                var l = new Label { Text = Words }; l.SetBounds(16, 16, 408, 194);
+                var c = new CheckBox { Text = "I understand and accept" }; c.SetBounds(16, 218, 408, 24);
+                var ok = new Button { Text = "Continue", DialogResult = DialogResult.OK, Enabled = false }; ok.SetBounds(232, 252, 95, 30);
+                var no = new Button { Text = "Quit", DialogResult = DialogResult.Cancel }; no.SetBounds(335, 252, 89, 30);
+                f.Controls.AddRange(new Control[] { l, c, ok, no });
+                Theme.Style(ok); Theme.Style(no);
+                c.CheckedChanged += delegate { ok.Enabled = c.Checked; };
+                f.CancelButton = no;
+                if (f.ShowDialog() != DialogResult.OK) return false;
+            }
+            cfg.Accepted = true;
+            try { cfg.Save(path); }
+            catch (Exception e) { MessageBox.Show("Could not save your answer, so you will be asked again: " + e.Message); }
+            return true;
+        }
+    }
+
     public class MainForm : Form
     {
         const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
-        readonly string path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "SlicePowerGuard", "settings.txt");
+        internal static readonly string SettingsPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "SlicePowerGuard", "settings.txt");
+        readonly string path = SettingsPath;
         readonly Config cfg;
         readonly Guard guard;
         bool locked;
@@ -119,6 +156,8 @@ namespace SlicePowerGuard
         readonly Button find = new Button(), lockBtn = new Button(), save = new Button(), passBtn = new Button(), exit = new Button();
         readonly DataGridView grid = new DataGridView();
         readonly CheckBox enforce = new CheckBox(), autoStart = new CheckBox();
+        readonly CheckBox startMin = new CheckBox();
+        readonly NotifyIcon tray = new NotifyIcon();
         readonly Label status = new Label();
         readonly Label tile = new Label(), pill = new Label();
         readonly Panel card = new Panel();
@@ -163,11 +202,7 @@ namespace SlicePowerGuard
             grid.RowTemplate.Height = 22;
             Shown += delegate { grid.ClearSelection(); ActiveControl = status; };
             // on a short or scaled-up screen, shrink the window and let it scroll
-            Load += delegate
-            {
-                int room = Screen.FromControl(this).WorkingArea.Height;
-                if (Height > room) { AutoScroll = true; Height = room; Width += SystemInformation.VerticalScrollBarWidth; Top = 0; }
-            };
+            Load += delegate { FitScreen(); };
             grid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
             grid.EditMode = DataGridViewEditMode.EditOnEnter;
             grid.Columns.Add("band", "Band"); grid.Columns.Add("rf", "No PGXL max"); grid.Columns.Add("pgxl", "PGXL max"); grid.Columns.Add("tune", "Tune max");
@@ -176,7 +211,8 @@ namespace SlicePowerGuard
             foreach (Band b in cfg.Bands) grid.Rows.Add(b.Name, b.Rf, b.Pgxl, b.Tune);
 
             Place(enforce, 12, 510, 446, 22); enforce.Text = "Enforce limits (always on while locked)"; enforce.Checked = true;
-            Place(autoStart, 12, 534, 446, 22); autoStart.Text = "Start with Windows"; autoStart.Checked = IsAutoStart();
+            Place(autoStart, 12, 534, 200, 22); autoStart.Text = "Start with Windows"; autoStart.Checked = IsAutoStart();
+            Place(startMin, 214, 534, 244, 22); startMin.Text = "Start minimized (to the tray)"; startMin.Checked = cfg.StartMin;
             Place(save, 12, 562, 140, 30); save.Text = "Save and lock";
             Place(passBtn, 160, 562, 140, 30); passBtn.Text = "Change password";
             Place(exit, 366, 562, 92, 30); exit.Text = "Exit";
@@ -210,9 +246,37 @@ namespace SlicePowerGuard
             FormClosing += OnClosing;
             timer.Interval = 250; timer.Tick += delegate { Tick(); }; timer.Start();
 
+            using (var s = typeof(MainForm).Assembly.GetManifestResourceStream("SlicePowerGuard.icon")) Icon = new Icon(s);
+            tray.Icon = Icon; tray.Text = "SlicePowerGuard";
+            tray.MouseClick += delegate(object o, MouseEventArgs e) { if (e.Button == MouseButtons.Left) FromTray(); };
+            Resize += delegate { if (WindowState == FormWindowState.Minimized && cfg.StartMin && cfg.Configured) ToTray(); };
+            FormClosed += delegate { tray.Dispose(); };
+            if (cfg.StartMin && cfg.Configured) { WindowState = FormWindowState.Minimized; Shown += delegate { ToTray(); }; }
+
             ShowLockState();
             Shown += delegate { AddLog("SlicePowerGuard " + Program.Version); };
             guard.Start();
+        }
+
+        // on a short or scaled-up screen, shrink the window and let it scroll
+        void FitScreen()
+        {
+            if (WindowState != FormWindowState.Normal) return;
+            int room = Screen.FromControl(this).WorkingArea.Height;
+            if (Height > room) { AutoScroll = true; Height = room; Width += SystemInformation.VerticalScrollBarWidth; Top = 0; }
+        }
+
+        // Hidden from the taskbar. It is locked on the way down, so the tray icon opens a locked window.
+        void ToTray()
+        {
+            if (cfg.HasPassword) LockNow();
+            tray.Visible = true; Hide();
+        }
+
+        void FromTray()
+        {
+            Show(); WindowState = FormWindowState.Normal; Activate(); tray.Visible = false;
+            FitScreen();
         }
 
         void Place(Control c, int x, int y, int w, int h) { c.SetBounds(x, y, w, h); Controls.Add(c); }
@@ -240,7 +304,7 @@ namespace SlicePowerGuard
             foreach (Station s in guard.Stations())
             {
                 double f = s.TxMhz;
-                lines.Add(f > 0 ? string.Format("{0}: {1} {2:0.000} MHz, RF {3}, Tune {4}", s.Label, cfg.ForFrequency(f).Name, f, s.Rf, s.Tune)
+                lines.Add(f > 0 ? string.Format("{0}: TX slice {1}, {2} {3:0.000} MHz, RF {4}, Tune {5}", s.Label, s.TxLetter, cfg.ForFrequency(f).Name, f, s.Rf, s.Tune)
                                 : s.Label + ": no TX slice");
             }
             // the first test build had a different name and pushes power back UP
@@ -271,12 +335,11 @@ namespace SlicePowerGuard
                     double f = s.TxMhz;
                     if (f <= 0) continue;
                     band = cfg.ForFrequency(f); amp = guard.AmpModeFor(s.TxAnt);
-                    int i = cfg.Bands.IndexOf(band);
-                    column = amp == AmpMode.Active ? 2 : amp == AmpMode.Off ? 1 : cfg.Bands[i].Pgxl < cfg.Bands[i].Rf ? 2 : 1;
+                    column = amp == AmpMode.Active ? 2 : amp == AmpMode.Off ? 1 : band.Pgxl < band.Rf ? 2 : 1;
                     break;
                 }
             tile.BackColor = color;
-            tile.Text = band == null ? (color == Theme.Red ? "!" : "-") : band.Name == "Other" ? "?" : band.Name;
+            tile.Text = band == null ? (color == Theme.Red ? "!" : "-") : band.High == 0 ? "?" : band.Name;
 
             string ampText = guard.Connected ? guard.AmpText : "PGXL unknown";
             pill.Text = ampText;
@@ -301,7 +364,7 @@ namespace SlicePowerGuard
         void ShowLockState()
         {
             ip.ReadOnly = locked;
-            find.Enabled = enforce.Enabled = autoStart.Enabled = save.Enabled = passBtn.Enabled = exit.Enabled = !locked;
+            find.Enabled = enforce.Enabled = startMin.Enabled = autoStart.Enabled = save.Enabled = passBtn.Enabled = exit.Enabled = !locked;
             grid.ReadOnly = locked;
             if (!locked) grid.Columns[0].ReadOnly = true;
             grid.DefaultCellStyle.ForeColor = locked ? Theme.Dim : Theme.Text;
@@ -314,7 +377,7 @@ namespace SlicePowerGuard
         {
             grid.EndEdit();
             // drop unsaved edits
-            ip.Text = cfg.RadioIp; autoStart.Checked = IsAutoStart();
+            ip.Text = cfg.RadioIp; autoStart.Checked = IsAutoStart(); startMin.Checked = cfg.StartMin;
             for (int i = 0; i < cfg.Bands.Count; i++) { grid.Rows[i].Cells[1].Value = cfg.Bands[i].Rf; grid.Rows[i].Cells[2].Value = cfg.Bands[i].Pgxl; grid.Rows[i].Cells[3].Value = cfg.Bands[i].Tune; }
             enforce.Checked = true;
             locked = true; ShowLockState();
@@ -352,7 +415,7 @@ namespace SlicePowerGuard
             ip.Text = address;
             bool moved = cfg.RadioIp != address;
             for (int i = 0; i < cfg.Bands.Count; i++) { cfg.Bands[i].Rf = values[i, 0]; cfg.Bands[i].Pgxl = values[i, 1]; cfg.Bands[i].Tune = values[i, 2]; }
-            cfg.RadioIp = address; cfg.Configured = true;
+            cfg.RadioIp = address; cfg.Configured = true; cfg.StartMin = startMin.Checked;
             try { cfg.Save(path); SetAutoStart(autoStart.Checked); }
             catch (Exception e) { MessageBox.Show(this, "Could not save: " + e.Message); return false; }
             if (moved) guard.Reconnect();

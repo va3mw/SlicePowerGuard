@@ -2,20 +2,32 @@
 
 A small Windows app that keeps your FlexRadio's RF power and tune power at or below the limits you set for each band, behind a password. Useful when someone borrows your radio or operates your station.
 
-This is a personal project by VA3MW. It is not a FlexRadio product and is not supported by FlexRadio.
+This is a personal project by VA3MW.
 
-**Version 0.4.4, test build.** Tried on a Maestro. PowerGenius XL switching has so far been tested only against a simulated radio, so try it into a dummy load first. The version shows in the title bar.
+## Disclaimer: you are on your own
+
+* **This is not a FlexRadio product.** FlexRadio has not reviewed it and does not support it. Please do not contact FlexRadio support about it.
+* You use it **entirely at your own risk**. It comes with no warranty of any kind, and it may fail to limit power.
+* **It has not been tested on MultiFlex.**
+* **It is not a hardware interlock.** It corrects a setting after someone raises it, or after the transmit slice changes band (about half a second), so a transmission in that moment can exceed your limit. Do not rely on it as the only protection for an amplifier or antenna system.
+* You remain responsible for your radio, amplifier, antennas and other equipment, for any damage to them, and for operating within the terms of your licence.
+
+The app shows this the first time it runs, and you must accept it to continue.
+
+**Version 0.4.5, test build.** Tried on a Maestro. PowerGenius XL switching has so far been tested only against a simulated radio, so try it into a dummy load first. The version shows in the title bar.
 
 ![SlicePowerGuard locked](docs/screenshot.png)
 
 ## What it does
 
-* Three power values for each band, 160m through 2m plus "Other": **No PGXL**, **PGXL active** and **Tune**
+* Three power values for each band, 160m through 2m: **No PGXL**, **PGXL active** and **Tune**
+* Follows the **transmit slice**: the limit comes from that slice's frequency, not the slice you are listening to
+* Outside the listed bands, the lowest of your band values applies
 * Detects a PowerGenius XL and picks the right RF value automatically
 * Watches the radio and pulls power back down if anyone goes over a limit
 * Lets the operator turn power **down** at any time
 * Password locks the values, the radio address and the Exit button
-* Guards every connected SmartSDR, Maestro or front panel station
+* Guards every connected SmartSDR, Maestro or front panel station (**not tested on MultiFlex**)
 * Runs on the SmartSDR PC or on another PC on the same network
 
 ## Requirements
@@ -67,7 +79,8 @@ Tip: set a DHCP reservation in your router so the radio's address does not chang
 1. Enter **No PGXL**, **PGXL active** and **Tune** values (0 to 100) for each band. **All values are percentages of the radio's full power.** On a 100 W radio, 25 is 25 W. With an amplifier, this is the radio's drive level, not the amplifier's output. **PGXL active starts at 10, so set it to your own drive level.**
 2. The values are maximums. The app never raises power.
 3. Optional: tick **Start with Windows**.
-4. Click **Save and lock**. The first time, you choose a password and confirm that you have **written it down**.
+4. Optional: tick **Start minimized (to the tray)** to keep it out of your operator's way. There is no taskbar button, only an icon by the clock. Click the icon to open the window, which is still locked. This does not make the app invisible: it still shows in Task Manager.
+5. Click **Save and lock**. The first time, you choose a password and confirm that you have **written it down**.
 
 To change anything later, click **Unlock...**. The app locks again after 5 minutes without edits.
 
