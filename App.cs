@@ -8,8 +8,8 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 
 [assembly: System.Reflection.AssemblyTitle("SlicePowerGuard")]
-[assembly: System.Reflection.AssemblyVersion("0.4.5.0")]
-[assembly: System.Reflection.AssemblyFileVersion("0.4.5.0")]
+[assembly: System.Reflection.AssemblyVersion("0.4.6.0")]
+[assembly: System.Reflection.AssemblyFileVersion("0.4.6.0")]
 
 namespace SlicePowerGuard
 {
@@ -35,7 +35,7 @@ namespace SlicePowerGuard
             catch (Exception) { }
         }
 
-        public const string Version = "0.4.5";
+        public const string Version = "0.4.6";
 
         [STAThread]
         static void Main()
@@ -212,7 +212,7 @@ namespace SlicePowerGuard
 
             Place(enforce, 12, 510, 446, 22); enforce.Text = "Enforce limits (always on while locked)"; enforce.Checked = true;
             Place(autoStart, 12, 534, 200, 22); autoStart.Text = "Start with Windows"; autoStart.Checked = IsAutoStart();
-            Place(startMin, 214, 534, 244, 22); startMin.Text = "Start minimized (to the tray)"; startMin.Checked = cfg.StartMin;
+            Place(startMin, 214, 534, 244, 22); startMin.Text = "Start hidden in the tray"; startMin.Checked = cfg.StartMin;
             Place(save, 12, 562, 140, 30); save.Text = "Save and lock";
             Place(passBtn, 160, 562, 140, 30); passBtn.Text = "Change password";
             Place(exit, 366, 562, 92, 30); exit.Text = "Exit";
@@ -249,9 +249,9 @@ namespace SlicePowerGuard
             using (var s = typeof(MainForm).Assembly.GetManifestResourceStream("SlicePowerGuard.icon")) Icon = new Icon(s);
             tray.Icon = Icon; tray.Text = "SlicePowerGuard";
             tray.MouseClick += delegate(object o, MouseEventArgs e) { if (e.Button == MouseButtons.Left) FromTray(); };
-            Resize += delegate { if (WindowState == FormWindowState.Minimized && cfg.StartMin && cfg.Configured) ToTray(); };
+            Resize += delegate { if (WindowState == FormWindowState.Minimized) BeginInvoke((MethodInvoker)ToTray); };
             FormClosed += delegate { tray.Dispose(); };
-            if (cfg.StartMin && cfg.Configured) { WindowState = FormWindowState.Minimized; Shown += delegate { ToTray(); }; }
+            if (cfg.StartMin && cfg.Configured) { WindowState = FormWindowState.Minimized; Shown += delegate { BeginInvoke((MethodInvoker)ToTray); }; }
 
             ShowLockState();
             Shown += delegate { AddLog("SlicePowerGuard " + Program.Version); };
@@ -271,6 +271,14 @@ namespace SlicePowerGuard
         {
             if (cfg.HasPassword) LockNow();
             tray.Visible = true; Hide();
+        }
+
+        // Catch the minimize command (button, menu or taskbar click) and hide straight to the tray,
+        // so the window never becomes a minimized one with a taskbar button.
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == 0x112 && ((int)m.WParam.ToInt64() & 0xFFF0) == 0xF020) { ToTray(); return; }   // WM_SYSCOMMAND, SC_MINIMIZE
+            base.WndProc(ref m);
         }
 
         void FromTray()
@@ -523,7 +531,7 @@ namespace SlicePowerGuard
             // never hold up a Windows shutdown; otherwise closing needs an unlocked window
             if (locked && e.CloseReason != CloseReason.WindowsShutDown)
             {
-                e.Cancel = true; WindowState = FormWindowState.Minimized; return;
+                e.Cancel = true; ToTray(); return;
             }
             timer.Stop(); guard.Stop();
         }

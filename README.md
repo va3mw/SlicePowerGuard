@@ -14,7 +14,7 @@ This is a personal project by VA3MW.
 
 The app shows this the first time it runs, and you must accept it to continue.
 
-**Version 0.4.5, test build.** Tried on a Maestro. PowerGenius XL switching has so far been tested only against a simulated radio, so try it into a dummy load first. The version shows in the title bar.
+**Version 0.4.6, test build.** Tried on a Maestro. PowerGenius XL switching has so far been tested only against a simulated radio, so try it into a dummy load first. The version shows in the title bar.
 
 ![SlicePowerGuard locked](docs/screenshot.png)
 
@@ -79,7 +79,7 @@ Tip: set a DHCP reservation in your router so the radio's address does not chang
 1. Enter **No PGXL**, **PGXL active** and **Tune** values (0 to 100) for each band. **All values are percentages of the radio's full power.** On a 100 W radio, 25 is 25 W. With an amplifier, this is the radio's drive level, not the amplifier's output. **PGXL active starts at 10, so set it to your own drive level.**
 2. The values are maximums. The app never raises power.
 3. Optional: tick **Start with Windows**.
-4. Optional: tick **Start minimized (to the tray)** to keep it out of your operator's way. There is no taskbar button, only an icon by the clock. Click the icon to open the window, which is still locked. This does not make the app invisible: it still shows in Task Manager.
+4. Minimizing (or closing the window while locked) always hides the app in the tray: there is no taskbar button, only an icon by the clock (check under the **^** arrow). Optional: tick **Start hidden in the tray** so it also starts that way. Click the icon to open the window, which is still locked. This does not make the app invisible: it still shows in Task Manager.
 5. Click **Save and lock**. The first time, you choose a password and confirm that you have **written it down**.
 
 To change anything later, click **Unlock...**. The app locks again after 5 minutes without edits.
