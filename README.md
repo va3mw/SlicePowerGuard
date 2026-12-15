@@ -1,0 +1,118 @@
+# SlicePowerGuard
+
+A small Windows app that keeps your FlexRadio's RF power and tune power at or below the limits you set for each band, behind a password. Useful when someone borrows your radio or operates your station.
+
+This is a personal project by VA3MW. It is not a FlexRadio product and is not supported by FlexRadio.
+
+**Version 0.4.4, test build.** Tried on a Maestro. PowerGenius XL switching has so far been tested only against a simulated radio, so try it into a dummy load first. The version shows in the title bar.
+
+![SlicePowerGuard locked](docs/screenshot.png)
+
+## What it does
+
+* Three power values for each band, 160m through 2m plus "Other": **No PGXL**, **PGXL active** and **Tune**
+* Detects a PowerGenius XL and picks the right RF value automatically
+* Watches the radio and pulls power back down if anyone goes over a limit
+* Lets the operator turn power **down** at any time
+* Password locks the values, the radio address and the Exit button
+* Guards every connected SmartSDR, Maestro or front panel station
+* Runs on the SmartSDR PC or on another PC on the same network
+
+## Requirements
+
+* Windows 10 or 11
+* A FlexRadio on SmartSDR v3 or later, with at least one station connected
+* LAN or VPN access to the radio. SmartLink is not supported.
+
+## Download and run
+
+1. Get `SlicePowerGuard.exe` from [Releases](../../releases), or build it yourself (see below).
+2. Run it. There is no installer. The exe is unsigned, so if SmartScreen appears, choose **More info**, then **Run anyway**.
+
+## Recommended: run it on a separate computer
+
+If you are lending out your radio, run SlicePowerGuard on a **different computer** from the one the borrower uses, somewhere they cannot reach it. Then they cannot terminate the app, delete its settings file or remove the password.
+
+* Any always-on Windows PC on the same network as the radio will do.
+* Lock that PC's Windows session when you walk away.
+* In Windows power settings, stop it from going to sleep.
+* Connect to the radio using either method below, and check that the status box shows the borrower's station.
+
+Running it on the SmartSDR PC is fine for testing, but there it only discourages changes.
+
+## Connect to your radio
+
+Pick **one** of these two methods.
+
+### Method 1: Choose from a list
+
+1. Click **Choose...**
+2. Select your radio and click **Use this radio**.
+
+The list only shows radios on the same network segment as the PC. If Windows Firewall asks, allow the app.
+
+### Method 2: Type the IP address
+
+Use this if the list is empty, or the radio is across a VPN or on another subnet.
+
+1. Find the radio's IP address. Look in SmartSDR under **Radio Setup > Network**, or in your router's list of connected devices.
+2. In the **Radio IP** box, type only the address, for example `192.168.1.50`. No port number and no `http://`.
+3. Enter your power values, then click **Save and lock**. **The app does not connect to a new address until you do this.**
+4. The status box should show your station, band, frequency and power. If it says **NOT CONNECTED**, check the address and that this PC can reach the radio.
+
+Tip: set a DHCP reservation in your router so the radio's address does not change.
+
+## Set your limits
+
+1. Enter **No PGXL**, **PGXL active** and **Tune** values (0 to 100) for each band. **All values are percentages of the radio's full power.** On a 100 W radio, 25 is 25 W. With an amplifier, this is the radio's drive level, not the amplifier's output. **PGXL active starts at 10, so set it to your own drive level.**
+2. The values are maximums. The app never raises power.
+3. Optional: tick **Start with Windows**.
+4. Click **Save and lock**. The first time, you choose a password and confirm that you have **written it down**.
+
+To change anything later, click **Unlock...**. The app locks again after 5 minutes without edits.
+
+## How PGXL detection works
+
+The radio reports the amplifier's state, and SlicePowerGuard follows it.
+
+| PGXL state | RF power limit |
+|------------|---------------|
+| Not detected, or STANDBY | No PGXL |
+| IDLE (operate) or TRANSMIT | PGXL active |
+| Power up, self check, fault or unknown | The lower of the two |
+| TX antenna not connected to the PGXL (set to NONE) | No PGXL |
+
+The Tune value is used whether or not the PGXL is in operate.
+
+## Power keeps jumping back?
+
+SlicePowerGuard only ever lowers power. If power goes back **up** on its own, or the Tune slider jumps between values, another copy of a guard app is running, possibly on another PC. In Task Manager, end `FlexPowerGuard.exe` (the first test build) and any other copy.
+
+Raising a slider above its limit will always snap back. That is the app working.
+
+For troubleshooting, the app writes `SlicePowerGuard-trace.log` next to the exe, showing what the radio reported and what the app sent.
+
+## One copy only
+
+Only one copy runs on a PC. A second one, or the old FlexPowerGuard test build, gets a warning. This cannot see copies on **other** PCs, so make sure only one computer is guarding your radio.
+
+## Limitations
+
+* When the PGXL goes from standby to operate, the drive is lowered a moment later. Keying in that instant could overdrive the amplifier.
+* If the PGXL drops off the network while still wired and in operate, the radio cannot see it and the No PGXL limit applies.
+
+* A borrower could raise the power and key up in the split second before it is reset.
+* This is a deterrent, not a hardware lock. Task Manager can end the app, and deleting `%APPDATA%\SlicePowerGuard\settings.txt` removes the password. For a real lockdown, [run it on a separate computer](#recommended-run-it-on-a-separate-computer).
+* The radio keeps the last values after the app closes.
+* **There is no password reset.** To recover, end the app in Task Manager, delete `%APPDATA%\SlicePowerGuard\settings.txt` and set everything up again.
+
+## Build from source
+
+Double click `build.cmd`. It uses the C# compiler included with Windows, so Visual Studio is not needed.
+
+| File | Contents |
+|------|----------|
+| `Core.cs` | Radio connection, discovery, settings and enforcement |
+| `App.cs` | The window |
+
+It uses the [FlexRadio TCP/IP API](https://github.com/flexradio/smartsdr-api-docs/wiki) on port 4992.
