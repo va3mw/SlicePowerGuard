@@ -14,7 +14,7 @@ This is a personal project by VA3MW.
 
 The app shows this the first time it runs, and you must accept it to continue.
 
-**Version 0.4.6, test build.** Tried on a Maestro. PowerGenius XL switching has so far been tested only against a simulated radio, so try it into a dummy load first. The version shows in the title bar.
+**Version 0.4.7, test build.** Tried on a Maestro. PowerGenius XL switching has so far been tested only against a simulated radio, so try it into a dummy load first. The version shows in the title bar.
 
 ![SlicePowerGuard locked](docs/screenshot.png)
 
@@ -84,6 +84,15 @@ Tip: set a DHCP reservation in your router so the radio's address does not chang
 
 To change anything later, click **Unlock...**. The app locks again after 5 minutes without edits.
 
+## Install (optional)
+
+SlicePowerGuard runs from wherever you saved it. If you like, the **Install...** button (while unlocked) also offers:
+
+- **Install SlicePowerGuard**: asks for administrator permission, copies it to `C:\Program Files\SlicePowerGuard`, adds it to **VA3MW Tools** in the Start menu, offers a desktop shortcut and restarts from there. Your settings are kept. **Start with Windows** then starts the installed copy. Limits are not enforced for the few seconds it takes to restart.
+- **Add to VA3MW Tools** and **Add desktop shortcut**: just a shortcut to the copy that is running.
+
+To remove it, close it, then delete that folder and the shortcuts.
+
 ## How PGXL detection works
 
 The radio reports the amplifier's state, and SlicePowerGuard follows it.
@@ -103,7 +112,7 @@ SlicePowerGuard only ever lowers power. If power goes back **up** on its own, or
 
 Raising a slider above its limit will always snap back. That is the app working.
 
-For troubleshooting, the app writes `SlicePowerGuard-trace.log` next to the exe, showing what the radio reported and what the app sent.
+For troubleshooting, the app writes `SlicePowerGuard-trace.log` next to the exe (in `%APPDATA%\SlicePowerGuard` for an installed copy), showing what the radio reported and what the app sent.
 
 ## One copy only
 
@@ -127,5 +136,6 @@ Double click `build.cmd`. It uses the C# compiler included with Windows, so Visu
 |------|----------|
 | `Core.cs` | Radio connection, discovery, settings and enforcement |
 | `App.cs` | The window |
+| `Setup.cs` | Install and shortcuts |
 
 It uses the [FlexRadio TCP/IP API](https://github.com/flexradio/smartsdr-api-docs/wiki) on port 4992.

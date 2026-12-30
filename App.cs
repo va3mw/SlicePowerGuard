@@ -8,8 +8,8 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 
 [assembly: System.Reflection.AssemblyTitle("SlicePowerGuard")]
-[assembly: System.Reflection.AssemblyVersion("0.4.6.0")]
-[assembly: System.Reflection.AssemblyFileVersion("0.4.6.0")]
+[assembly: System.Reflection.AssemblyVersion("0.4.7.0")]
+[assembly: System.Reflection.AssemblyFileVersion("0.4.7.0")]
 
 namespace SlicePowerGuard
 {
@@ -35,11 +35,12 @@ namespace SlicePowerGuard
             catch (Exception) { }
         }
 
-        public const string Version = "0.4.6";
+        public const string Version = "0.4.7";
 
         [STAThread]
-        static void Main()
+        static void Main(string[] args)
         {
+            if (Va3mw.Setup.HandleArguments(args)) return;   // must be first: this was the elevated installer
             // One copy per PC: across Windows users, and against earlier builds under either name.
             bool first;
             Mutex mine;
@@ -164,9 +165,13 @@ namespace SlicePowerGuard
         int liveRow = -1, liveColumn = -1;
         readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
 
+        readonly Va3mw.Setup setup = new Va3mw.Setup("SlicePowerGuard", "Power limits for a FlexRadio");
+        readonly Button install = new Button();
+
         public MainForm()
         {
-            Trace.Path = Path.Combine(Application.StartupPath, "SlicePowerGuard-trace.log");
+            // an installed copy cannot write next to its exe
+            Trace.Path = Path.Combine(setup.Installed ? Path.GetDirectoryName(SettingsPath) : Application.StartupPath, "SlicePowerGuard-trace.log");
             Trace.Write("app", "SlicePowerGuard " + Program.Version + " on " + Environment.MachineName);
             cfg = Config.Load(path);
             guard = new Guard(cfg);
@@ -213,14 +218,15 @@ namespace SlicePowerGuard
             Place(enforce, 12, 510, 446, 22); enforce.Text = "Enforce limits (always on while locked)"; enforce.Checked = true;
             Place(autoStart, 12, 534, 200, 22); autoStart.Text = "Start with Windows"; autoStart.Checked = IsAutoStart();
             Place(startMin, 214, 534, 244, 22); startMin.Text = "Start hidden in the tray"; startMin.Checked = cfg.StartMin;
-            Place(save, 12, 562, 140, 30); save.Text = "Save and lock";
-            Place(passBtn, 160, 562, 140, 30); passBtn.Text = "Change password";
+            Place(save, 12, 562, 116, 30); save.Text = "Save and lock";
+            Place(passBtn, 134, 562, 130, 30); passBtn.Text = "Change password";
+            Place(install, 270, 562, 90, 30); install.Text = "Install...";
             Place(exit, 366, 562, 92, 30); exit.Text = "Exit";
 
             Place(log, 12, 602, 446, 124);
             log.Multiline = true; log.ReadOnly = true; log.ScrollBars = ScrollBars.Vertical;
 
-            foreach (Button b in new[] { find, lockBtn, save, passBtn, exit }) Theme.Style(b);
+            foreach (Button b in new[] { find, lockBtn, save, passBtn, install, exit }) Theme.Style(b);
             ip.BackColor = log.BackColor = Theme.Panel;
             Theme.Style(grid);
             Theme.Primary(lockBtn); Theme.Primary(save);
@@ -239,6 +245,11 @@ namespace SlicePowerGuard
             save.Click += delegate { if (Apply()) LockNow(); };
             passBtn.Click += delegate { if (NewPassword()) { cfg.Save(path); AddLog("Password changed"); } };
             exit.Click += delegate { Close(); };
+            var setupMenu = new ContextMenuStrip();
+            if (!setup.Installed) setupMenu.Items.Add("Install SlicePowerGuard...", null, delegate { InstallHere(); });
+            setupMenu.Items.Add("Add to VA3MW Tools (Start menu)", null, delegate { setup.AddToTools(this); });
+            setupMenu.Items.Add("Add desktop shortcut", null, delegate { setup.AddToDesktop(this); });
+            install.Click += delegate { setupMenu.Show(install, 0, install.Height); };
             find.Click += delegate { ChooseRadio(); };
             enforce.CheckedChanged += delegate { guard.Enforcing = enforce.Checked; };
             grid.CellValueChanged += delegate { lastActivity = DateTime.Now; };
@@ -372,7 +383,7 @@ namespace SlicePowerGuard
         void ShowLockState()
         {
             ip.ReadOnly = locked;
-            find.Enabled = enforce.Enabled = startMin.Enabled = autoStart.Enabled = save.Enabled = passBtn.Enabled = exit.Enabled = !locked;
+            find.Enabled = enforce.Enabled = startMin.Enabled = autoStart.Enabled = save.Enabled = passBtn.Enabled = install.Enabled = exit.Enabled = !locked;
             grid.ReadOnly = locked;
             if (!locked) grid.Columns[0].ReadOnly = true;
             grid.DefaultCellStyle.ForeColor = locked ? Theme.Dim : Theme.Text;
@@ -536,17 +547,37 @@ namespace SlicePowerGuard
             timer.Stop(); guard.Stop();
         }
 
+        // Only reachable while unlocked, like Exit.
+        void InstallHere()
+        {
+            if (!setup.Install(this, "Limits are not enforced for those few seconds, and changes you have not saved are lost.")) return;
+            try
+            {
+                if (IsAutoStart()) SetAutoStart(true, setup.Target);
+                setup.StartInstalled("");
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, "SlicePowerGuard is installed, but could not restart. Click Exit, then start it from the Start menu.\n\n" + ex.Message);
+                return;
+            }
+            locked = false;   // it may have locked itself while the questions were open, which would stop it closing
+            Close();
+        }
+
         static bool IsAutoStart()
         {
             try { using (var k = Registry.CurrentUser.OpenSubKey(RunKey)) return k != null && k.GetValue("SlicePowerGuard") != null; }
             catch (Exception) { return false; }
         }
 
-        static void SetAutoStart(bool on)
+        static void SetAutoStart(bool on) { SetAutoStart(on, Application.ExecutablePath); }
+
+        static void SetAutoStart(bool on, string exe)
         {
             using (var k = Registry.CurrentUser.CreateSubKey(RunKey))
             {
-                if (on) k.SetValue("SlicePowerGuard", "\"" + Application.ExecutablePath + "\"");
+                if (on) k.SetValue("SlicePowerGuard", "\"" + exe + "\"");
                 else k.DeleteValue("SlicePowerGuard", false);
             }
         }
