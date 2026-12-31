@@ -196,6 +196,11 @@ namespace SlicePowerGuard
             }
             catch (Exception) { }   // never let logging stop the guard
         }
+
+        public static string[] Read()
+        {
+            lock (gate) return File.Exists(Path) ? File.ReadAllLines(Path) : new string[0];
+        }
     }
 
     // One TCP connection to the radio. Reconnecting is the owner's job.
@@ -435,6 +440,7 @@ namespace SlicePowerGuard
         DateTime ampKnownAt;   // no enforcing until the radio has had time to report amplifiers
         Link main; Thread thread; volatile bool stop; volatile bool restart;
         public volatile bool Connected;
+        public volatile string RadioModel = "", RadioFirmware = "";
 
         public Guard(Config c) { Cfg = c; }
 
@@ -498,6 +504,7 @@ namespace SlicePowerGuard
                         ampKnownAt = DateTime.UtcNow.AddSeconds(2);
                         main.Send("sub amplifier all");
                         main.Send("sub client all");
+                        main.Send("info");
                         Connected = true; lastError = ""; Log("Connected to radio at " + host);
                     }
                     main.Heartbeat();
@@ -527,6 +534,7 @@ namespace SlicePowerGuard
         // S..|client 0x378A1740 connected local_ptt=1 client_id=... program=SmartSDR-Win station=SHACK
         void OnMain(string line)
         {
+            if (line.StartsWith("R") && line.Contains("|0|model=")) { OnInfo(line); return; }
             string body = Link.StatusBody(line); if (body == null) return;
             string[] t = body.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
             if (t.Length >= 3 && t[0] == "amplifier") { OnAmp(t); return; }
@@ -576,6 +584,24 @@ namespace SlicePowerGuard
                     if (!v.StartsWith("TRANSMIT") && !a.State.StartsWith("TRANSMIT")) Log("PGXL " + v);
                     a.State = v;
                 }
+            }
+        }
+
+        // One line for each amplifier, for a problem report.
+        public List<string> AmpDetails()
+        {
+            var d = new List<string>();
+            lock (gate) foreach (Amp a in amps.Values) d.Add(a.Model + ", state " + a.State + ", antennas " + a.Ant);
+            return d;
+        }
+
+        // R4|0|model="FLEX-6600",...,software_ver=4.4.5.42331,...   Only these two are kept, for a problem report.
+        void OnInfo(string line)
+        {
+            foreach (string field in line.Substring(line.IndexOf("model=")).Split(','))
+            {
+                if (field.StartsWith("model=")) RadioModel = field.Substring(6).Trim('"');
+                else if (field.StartsWith("software_ver=")) RadioFirmware = field.Substring(13).Trim('"');
             }
         }
 

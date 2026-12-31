@@ -6,7 +6,7 @@ This is a personal project by VA3MW.
 
 ## Disclaimer: you are on your own
 
-* **This is not a FlexRadio product.** FlexRadio has not reviewed it and does not support it. Please do not contact FlexRadio support about it.
+* **This is not a FlexRadio product.** FlexRadio has not reviewed it and does not support it. Please do not contact FlexRadio support about it: [report problems here](#report-a-problem).
 * You use it **entirely at your own risk**. It comes with no warranty of any kind, and it may fail to limit power.
 * **It has not been tested on MultiFlex.**
 * **It is not a hardware interlock.** It corrects a setting after someone raises it, or after the transmit slice changes band (about half a second), so a transmission in that moment can exceed your limit. Do not rely on it as the only protection for an amplifier or antenna system.
@@ -14,7 +14,7 @@ This is a personal project by VA3MW.
 
 The app shows this the first time it runs, and you must accept it to continue.
 
-**Version 0.4.7, test build.** Tried on a Maestro. PowerGenius XL switching has so far been tested only against a simulated radio, so try it into a dummy load first. The version shows in the title bar.
+**Version 0.4.8, test build.** Tried on a Maestro. PowerGenius XL switching has so far been tested only against a simulated radio, so try it into a dummy load first. The version shows in the title bar.
 
 ![SlicePowerGuard locked](docs/screenshot.png)
 
@@ -114,6 +114,17 @@ Raising a slider above its limit will always snap back. That is the app working.
 
 For troubleshooting, the app writes `SlicePowerGuard-trace.log` next to the exe (in `%APPDATA%\SlicePowerGuard` for an installed copy), showing what the radio reported and what the app sent.
 
+## Report a problem
+
+**Problems are handled only as [GitHub issues](../../issues)**, not by email, forum or FlexRadio support. Click **Report a problem...** at the bottom of the window. It works while locked too, and each step unlocks the next:
+
+1. **Use the latest version.** The app checks, and links to the download if yours is older. To update, click **Unlock...**, then **Exit**, and start the new exe. If you had installed it, click **Install...** in the new one to replace the old copy. Your settings are kept.
+2. **Make it happen again** on that version, then tick the box. It may already be fixed.
+3. **Make report** collects your Windows version, settings, status, any recent crash and the recent log in a text file in Documents, and opens it.
+4. Read it, then click **Copy report and open GitHub**. Describe the problem in the form, and paste the report into its box. You need a free GitHub account.
+
+Your password is never included. Station names, radio names, call signs, serial numbers and network addresses are replaced with labels such as `[station 1]`. The app sends nothing itself. The trace log is not cleaned up this way, so do not post that file.
+
 ## One copy only
 
 Only one copy runs on a PC. A second one, or the old FlexPowerGuard test build, gets a warning. This cannot see copies on **other** PCs, so make sure only one computer is guarding your radio.
@@ -137,5 +148,7 @@ Double click `build.cmd`. It uses the C# compiler included with Windows, so Visu
 | `Core.cs` | Radio connection, discovery, settings and enforcement |
 | `App.cs` | The window |
 | `Setup.cs` | Install and shortcuts |
+| `Report.cs` | Problem report and version check |
+| `tests\ReportTests.cs` | Tests for the report, run by `tests\test.cmd` |
 
 It uses the [FlexRadio TCP/IP API](https://github.com/flexradio/smartsdr-api-docs/wiki) on port 4992.

@@ -8,8 +8,8 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 
 [assembly: System.Reflection.AssemblyTitle("SlicePowerGuard")]
-[assembly: System.Reflection.AssemblyVersion("0.4.7.0")]
-[assembly: System.Reflection.AssemblyFileVersion("0.4.7.0")]
+[assembly: System.Reflection.AssemblyVersion("0.4.8.0")]
+[assembly: System.Reflection.AssemblyFileVersion("0.4.8.0")]
 
 namespace SlicePowerGuard
 {
@@ -35,7 +35,7 @@ namespace SlicePowerGuard
             catch (Exception) { }
         }
 
-        public const string Version = "0.4.7";
+        public const string Version = "0.4.8";
 
         [STAThread]
         static void Main(string[] args)
@@ -62,6 +62,7 @@ namespace SlicePowerGuard
                     RemoveOldAutoStart();
                     Application.EnableVisualStyles();
                     Application.SetCompatibleTextRenderingDefault(false);
+                    Crash.Watch();
                     // nothing touches the radio until the disclaimer is accepted
                     if (Disclaimer.Accepted(MainForm.SettingsPath)) Application.Run(new MainForm());
                 }
@@ -166,13 +167,13 @@ namespace SlicePowerGuard
         readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
 
         readonly Va3mw.Setup setup = new Va3mw.Setup("SlicePowerGuard", "Power limits for a FlexRadio");
-        readonly Button install = new Button();
+        readonly Button install = new Button(), problem = new Button();
 
         public MainForm()
         {
             // an installed copy cannot write next to its exe
             Trace.Path = Path.Combine(setup.Installed ? Path.GetDirectoryName(SettingsPath) : Application.StartupPath, "SlicePowerGuard-trace.log");
-            Trace.Write("app", "SlicePowerGuard " + Program.Version + " on " + Environment.MachineName);
+            Trace.Write("app", "SlicePowerGuard " + Program.Version + " on " + Environment.MachineName + ", " + DateTime.Now.ToString("yyyy-MM-dd"));
             cfg = Config.Load(path);
             guard = new Guard(cfg);
             locked = cfg.HasPassword;
@@ -223,10 +224,12 @@ namespace SlicePowerGuard
             Place(install, 270, 562, 90, 30); install.Text = "Install...";
             Place(exit, 366, 562, 92, 30); exit.Text = "Exit";
 
-            Place(log, 12, 602, 446, 124);
+            Place(log, 12, 602, 446, 90);
             log.Multiline = true; log.ReadOnly = true; log.ScrollBars = ScrollBars.Vertical;
+            Place(problem, 12, 700, 140, 28); problem.Text = "Report a problem...";
+            Place(new Label { Text = "Problems are handled only as GitHub issues.", ForeColor = Theme.Dim, TextAlign = ContentAlignment.MiddleLeft }, 160, 700, 298, 28);
 
-            foreach (Button b in new[] { find, lockBtn, save, passBtn, install, exit }) Theme.Style(b);
+            foreach (Button b in new[] { find, lockBtn, save, passBtn, install, exit, problem }) Theme.Style(b);
             ip.BackColor = log.BackColor = Theme.Panel;
             Theme.Style(grid);
             Theme.Primary(lockBtn); Theme.Primary(save);
@@ -251,6 +254,7 @@ namespace SlicePowerGuard
             setupMenu.Items.Add("Add desktop shortcut", null, delegate { setup.AddToDesktop(this); });
             install.Click += delegate { setupMenu.Show(install, 0, install.Height); };
             find.Click += delegate { ChooseRadio(); };
+            problem.Click += delegate { using (var f = new ReportForm(MakeReport)) f.ShowDialog(this); };   // also while locked: it changes nothing
             enforce.CheckedChanged += delegate { guard.Enforcing = enforce.Checked; };
             grid.CellValueChanged += delegate { lastActivity = DateTime.Now; };
             ip.TextChanged += delegate { lastActivity = DateTime.Now; };
@@ -312,6 +316,19 @@ namespace SlicePowerGuard
                 });
             }
             catch (InvalidOperationException) { }
+        }
+
+        string MakeReport(string latest)
+        {
+            var area = Screen.FromControl(this).WorkingArea;
+            float dpi; using (Graphics g = CreateGraphics()) dpi = g.DpiX;
+            string[] trace;
+            try { trace = Trace.Read(); }
+            catch (Exception e) { trace = new[] { "The log could not be read: " + e.Message }; }
+            return new ReportData {
+                Latest = latest, Installed = setup.Installed, AutoStart = IsAutoStart(), Locked = locked, OldGuard = oldRunning,
+                Screen = area.Width + " x " + area.Height + " at " + dpi + " dpi", Cfg = cfg, Guard = guard,
+                WindowLog = log.Text, CrashText = Crash.Read(), TraceLines = trace }.Text();
         }
 
         void Tick()

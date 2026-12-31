@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Get the latest version first
+    url: https://github.com/va3mw/SlicePowerGuard/releases/latest
+    about: Your problem may already be fixed. Update, then try again before you report it.
